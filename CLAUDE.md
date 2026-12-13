@@ -41,15 +41,19 @@ Vitest. Two kinds of package:
     on a **hardcoded port 8081**; needs the gcloud `cloud-datastore-emulator` component + a JDK.
     (`npm run datastore:start` starts one manually for the non-CI `vitest.config.ts`.)
   - `gcp-firestore`, `gcp-firestore-migrations`, `gcp-firebase-auth`, `gcp-storage` → `test:ci` wraps
-    vitest in `firebase-tools emulators:exec`. Current firebase-tools needs **JDK 21+**.
+    vitest in `firebase-tools emulators:exec`. Current firebase-tools needs **JDK 21+** (warns it will
+    require 25+ "soon").
 
-Running the emulator tests locally requires **JDK 21+** (both the gcloud datastore emulator and
-firebase-tools now refuse older Java), the datastore emulator **port 8081** free, and no other firebase
-emulator suite holding ports 4000/8080/9099/9199. CI installs JDK 21 explicitly (`actions/setup-java`)
-because the ubuntu-latest default JDK is older than 21.
+Running the emulator tests locally requires **JDK 25+** — as of Cloud SDK 592.0.0 (Nov 2026), `gcloud
+beta emulators datastore start` hard-refuses Java < 25 (silently: it exits code 1 with no stderr unless
+`debug: true` is passed to `google-datastore-emulator`, so a Java-too-old failure looks identical to a
+flaky/port-in-use failure in CI logs) — the datastore emulator **port 8081** must also be free, and no
+other firebase emulator suite holding ports 4000/8080/9099/9199. CI installs JDK 25 explicitly
+(`actions/setup-java`) because the ubuntu-latest default JDK is older.
 
-The repo pins Java via `.java-version` (jenv) to a 21+ release; without it, jenv falls back to its global
-default and an older global (e.g. 16) makes every emulator test fail with an opaque error.
+The repo pins Java via `.java-version` (jenv) to a 25+ release; without it, jenv falls back to its global
+default and an older global (e.g. 21) makes every datastore emulator test fail with an opaque "Error
+starting emulator 1" (exit code, not a real error object) rather than a clear version-mismatch message.
 
 ## Publishing — Atlassian Changesets
 
