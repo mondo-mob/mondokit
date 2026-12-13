@@ -90,7 +90,8 @@ Internal `@mondokit/*` cross-deps use `updateInternalDependencies: patch`, so a 
 `npm audit` reports **0 vulnerabilities**, held there by the `overrides` in the root `package.json`:
 
 ```json
-"overrides": { "uuid": "^11.1.1", "tar-fs": "^2.1.5", "minimatch": "^11.0.1", "rimraf@^5": "^6.1.4" }
+"overrides": { "uuid": "^11.1.1", "tar-fs": "^2.1.5", "minimatch": "^11.0.1", "rimraf@^5": "^6.1.4",
+  "mv": { "rimraf": { "glob": "^14.0.9" } } }
 ```
 
 Every advisory we ever saw rooted in a handful of leaf packages. Everything else that was flagged
@@ -129,6 +130,22 @@ fix; npm's `--force` "fix" was google-gax@6, a major). `rimraf@6.1.4` is the pat
 `glob ^14.0.3`). The override is **version-scoped to `@^5`** on purpose: a bare `rimraf` override would
 also hit `mv`'s callback-era `rimraf@2.4.5` → `glob@6` chain and break bunyan's rotating-file stream
 (rimraf v4+ dropped the callback API). `glob@6` itself is below the glob advisory's range, so it can stay.
+
+**That `glob@6` chain got directly targeted later** (GHSA-c6wh-w8c3-cv3g, an `ignore`/`root` composition
+bug that silently drops ignore rules when the root path contains braces — patched in `14.0.6`). The GHSA
+range (`<=14.0.5`) blankets every pre-fix version including `glob@6`, but it's a false positive there:
+the vulnerable mechanism (pasting `root` into a glob string, escaping braces incompletely, re-parsing with
+Minimatch) only exists in the `Ignore` class introduced in glob's v9 rewrite — verified by reading
+`glob@6`'s `common.js`, where `ignore` patterns compile straight to `Minimatch` instances and `root` is
+only ever used via `path.resolve`/`path.join`, never glued into a pattern string. No patched release
+exists for the old callback-style API either way: `glob@9` silently no-ops a callback argument (worse than
+erroring) and `glob@10+` isn't callable at all (`glob(...)` throws "glob is not a function") — confirmed
+by installing each and calling it directly. Fixed it anyway with a scoped
+`"mv": { "rimraf": { "glob": "^14.0.9" } }` override, because `mv` (bunyan's optional dep for log-file
+*rotation*) is never actually invoked by this repo — we only use bunyan for structured stdout logging
+(`packages/core/src/logging/*`), never its rotating-file stream — so breaking that unused code path is
+safe. Plain `npm audit` has no per-advisory ignore mechanism, so a real (if cosmetic, for this chain)
+version bump was the only way to keep the daily audit green.
 
 **`braces`/`micromatch` had no upstream fix — the fix was upgrading `@changesets/cli` to v3**
 (GHSA-vfj7-8cjw-p6xm, stack exhaustion on deeply nested patterns; `braces` is still at 3.0.3 and the
